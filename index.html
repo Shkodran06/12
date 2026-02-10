@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Programmazione Turni</title>
+<style>
+  body { font-family: Arial; margin: 20px; }
+  h2 { margin-top: 30px; }
+  button { margin: 5px; }
+  textarea { width: 100%; height: 400px; }
+</style>
+</head>
+<body>
+
+<h1>Programmazione Turno</h1>
+
+<button onclick="openAdmin()">Admin</button>
+
+<div id="mainPanel">
+  <h2>Seleziona lavoratori presenti</h2>
+  <div id="presentList"></div>
+
+  <button onclick="generateShift()">Genera Programmazione</button>
+
+  <h2>Risultato</h2>
+  <textarea id="output" readonly></textarea>
+</div>
+
+<div id="adminPanel" style="display:none">
+  <h2>Admin – Gestione Arbeiter</h2>
+
+  <input id="newName" placeholder="Nome lavoratore">
+  <button onclick="addWorker()">+</button>
+
+  <ul id="workerList"></ul>
+
+  <button onclick="closeAdmin()">Esci Admin</button>
+</div>
+
+<script>
+/* ===== DATI ===== */
+let workers = JSON.parse(localStorage.getItem("workers")) || [
+  { id: 1, name: "Moritz Löhmann" },
+  { id: 2, name: "Eduard Kovalov" },
+  { id: 3, name: "Hassan Daud" },
+  { id: 4, name: "Abdulle Mohamed" },
+  { id: 5, name: "Dobre Apostolov" }
+];
+
+function saveWorkers() {
+  localStorage.setItem("workers", JSON.stringify(workers));
+}
+
+/* ===== RENDER ===== */
+function render() {
+  const list = document.getElementById("presentList");
+  list.innerHTML = "";
+  workers.forEach(w => {
+    list.innerHTML += `
+      <label>
+        <input type="checkbox" value="${w.id}"> ${w.name}
+      </label><br>`;
+  });
+
+  const adminList = document.getElementById("workerList");
+  adminList.innerHTML = "";
+  workers.forEach(w => {
+    adminList.innerHTML += `
+      <li>
+        ${w.name}
+        <button onclick="removeWorker(${w.id})">-</button>
+      </li>`;
+  });
+}
+render();
+
+/* ===== ADMIN ===== */
+function openAdmin() {
+  const u = prompt("Nome utente:");
+  const p = prompt("Password:");
+  if (u === "Shkodran" && p === "Shkodran2006@") {
+    document.getElementById("adminPanel").style.display = "block";
+    document.getElementById("mainPanel").style.display = "none";
+  } else {
+    alert("Credenziali errate");
+  }
+}
+
+function closeAdmin() {
+  document.getElementById("adminPanel").style.display = "none";
+  document.getElementById("mainPanel").style.display = "block";
+}
+
+function addWorker() {
+  const name = document.getElementById("newName").value.trim();
+  if (!name) return;
+  workers.push({ id: Date.now(), name });
+  saveWorkers();
+  render();
+  document.getElementById("newName").value = "";
+}
+
+function removeWorker(id) {
+  workers = workers.filter(w => w.id !== id);
+  saveWorkers();
+  render();
+}
+
+/* ===== LOGICA PROGRAMMAZIONE ===== */
+function generateShift() {
+  const selectedIds = [...document.querySelectorAll("#presentList input:checked")]
+    .map(i => parseInt(i.value));
+
+  if (selectedIds.length === 0) {
+    alert("Seleziona almeno un lavoratore");
+    return;
+  }
+
+  let people = workers
+    .filter(w => selectedIds.includes(w.id))
+    .map(w => ({
+      ...w,
+      fatigue: 0,
+      lastRole: null
+    }));
+
+  let assigned = new Set();
+  let out = "";
+
+  const available = (filter = () => true) =>
+    people.filter(p => !assigned.has(p.id)).filter(filter)
+      .sort((a, b) => a.fatigue - b.fatigue);
+
+  /* ===== TRIAGE (SEMPRE PIENA) ===== */
+  out += "SSCC Druck\n";
+  let sscc = available(p => p.lastRole !== "triage")[0];
+  if (sscc) {
+    out += `\t${sscc.name}\n`;
+    sscc.fatigue += 1;
+    sscc.lastRole = "triage";
+    assigned.add(sscc.id);
+  }
+
+  for (let i = 1; i <= 3; i++) {
+    let s = available(p => p.lastRole !== "triage")[0];
+    out += `Separation ${i}\n\t${s ? s.name : ""}\n`;
+    if (s) {
+      s.fatigue += 4;
+      s.lastRole = "triage";
+      assigned.add(s.id);
+    }
+  }
+
+  for (let i = 0; i < 2; i++) {
+    let b = available(p => p.lastRole !== "triage")[0];
+    out += `Band aufgeben\n\t${b ? b.name : ""}\n`;
+    if (b) {
+      b.fatigue += 2;
+      b.lastRole = "triage";
+      assigned.add(b.id);
+    }
+  }
+
+  /* ===== STAMMDATEN (SEMPRE 2) ===== */
+  for (let i = 1; i <= 2; i++) {
+    let sd = available(p => p.lastRole === "triage")[0] || available()[0];
+    out += `Stammdaten ${i}\t${sd ? sd.name : ""}\n`;
+    if (sd) {
+      sd.fatigue -= 2;
+      sd.lastRole = "stammdaten";
+      assigned.add(sd.id);
+    }
+  }
+
+  /* ===== MIDI (DAL PIÙ BASSO, MA BILANCIATO) ===== */
+  let m = 1;
+  while (true) {
+    let p = available(x => x.lastRole !== "midi")[0] || available()[0];
+    if (!p) break;
+    out += `Midi ${m}\t${p.name}\n`;
+    p.fatigue += m <= 2 ? 4 : m <= 5 ? 3 : 2;
+    p.lastRole = "midi";
+    assigned.add(p.id);
+    m++;
+  }
+
+  document.getElementById("output").value = out;
+}
+</script>
+
+</body>
+</html>
